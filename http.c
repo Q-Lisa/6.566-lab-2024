@@ -91,7 +91,8 @@ const char *http_request_line(int fd, char *reqpath, char *env, size_t *env_len)
     if (strcmp(buf, "GET") && strcmp(buf, "POST"))
         return "Unsupported request (not GET or POST)";
 
-    envp += sprintf(envp, "REQUEST_METHOD=%s", buf) + 1;
+    envp += sprintf(envp, "REQUEST_METHOD=%s", buf) + 1;   /*感觉这里也会buffer overflow*/
+    /*sprintf 不会检查目标缓冲区的大小，如果 buf 的内容过长，可能会导致缓冲区溢出*/
     envp += sprintf(envp, "SERVER_PROTOCOL=%s", sp2) + 1;
 
     /* parse out query string, e.g. "foo.py?user=bob" */
@@ -102,7 +103,7 @@ const char *http_request_line(int fd, char *reqpath, char *env, size_t *env_len)
     }
 
     /* decode URL escape sequences in the requested path into reqpath */
-    url_decode(reqpath, sp1);
+    url_decode(reqpath, sp1);   /*reqpath max size:4096, sp1 max size:8192*/
 
     envp += sprintf(envp, "REQUEST_URI=%s", reqpath) + 1;
 
@@ -147,7 +148,7 @@ const char *http_parse_line(char *buf, char *envvar, char *value)
     /* Some special headers don't use the HTTP_ prefix. */
     if (strcmp(buf, "CONTENT_TYPE") != 0 &&
         strcmp(buf, "CONTENT_LENGTH") != 0) {
-        sprintf(envvar, "HTTP_%s", buf);
+        sprintf(envvar, "HTTP_%s", buf);   /*会出现buffer overflow，envvar max size:512, buffer max size：8192*/
         setenv(envvar, value, 1);
     } else {
         sprintf(envvar, "%s", buf);
