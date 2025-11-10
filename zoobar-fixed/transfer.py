@@ -18,6 +18,11 @@ def transfer():
     warning = None
     try:
         if 'recipient' in request.form:
+            if request.form['recipient'] == g.user.person.username:
+                raise ValueError("Cannot transfer to yourself")
+            if int(request.form['zoobars']) <= 0:
+                raise ValueError("Must transfer positive amount")
+                
             zoobars = symint(request.form['zoobars'])
             bank.transfer(g.user.person.username,
                           request.form['recipient'], zoobars)

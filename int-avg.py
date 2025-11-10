@@ -20,8 +20,26 @@ b = z3.BitVec('b', 32)
 ##
 ## Use z3.UDiv(x, y) for unsigned division of x by y.
 ## Use z3.LShR(x, y) for unsigned (logical) right shift of x by y bits.
-u_avg = z3.UDiv(a + b, 2)
-s_avg = (a + b) / 2
+
+u_avg_raw = z3.LShR(a, 1)+z3.LShR(b, 1) # a>>1 + b>>1 
+lsb_a = z3.LShR(a<<31, 31) # get the lsb of a to see its whether its odd or even
+lsb_b = z3.LShR(b<<31, 31) # get the lsb of b, odd 1, even 0
+u_avg = u_avg_raw + z3.UDiv(lsb_a + lsb_b, 2) # compute the result
+
+## get the sign bit of a and b, -1 for negative, 0 for positive
+sign_a = a>>31  
+sign_b = b>>31
+# sign_both = -2 or 0 means the same sign, -1 otherwise 
+sign_both = sign_a+sign_b
+mapped_sign = sign_both+1
+diff_sign_sel = -sign_both*(sign_both+2)
+same_sign_sel = (sign_both+1)*(sign_both+1)
+# solve round the down problem when both a and b are odd, odd -1, even 0
+s_lsb_a = (a<<31)>>31
+s_lsb_b = (b<<31)>>31
+s_avg =diff_sign_sel*((a+b)/2)+ same_sign_sel*(a/2 + b/2  + -mapped_sign*((s_lsb_a+s_lsb_b)/2))
+# u_avg = z3.UDiv(a + b, 2)
+# s_avg = (a + b) / 2
 
 ## Do not change the code below.
 

@@ -11,3 +11,4 @@ find /tmp/lab3-fixed -name '*.pyc' -print0 | xargs -0 rm -f
 
 cd /tmp/lab3-fixed
 exec ./check-symex-zoobar.py
+

@@ -40,6 +40,10 @@ def test_stuff():
   pdb.query(zoobar.zoodb.Person).delete()
   adduser(pdb, 'alice', 'atok')
   adduser(pdb, 'bob', 'btok')
+  print("Setup users")
+  print("Alice zoobar:", pdb.query(zoobar.zoodb.Person).filter_by(username='alice').one().zoobars)
+  print("Bob zoobar:", pdb.query(zoobar.zoodb.Person).filter_by(username='bob').one().zoobars)
+  # pdb.commit()
   balance1 = sum([p.zoobars for p in pdb.query(zoobar.zoodb.Person).all()])
   pdb.commit()
 
@@ -84,9 +88,25 @@ def test_stuff():
 
   ## Detect balance mismatch.
   ## When detected, call report_balance_mismatch()
+  balance2 = sum([p.zoobars for p in pdb.query(zoobar.zoodb.Person).all()])
+  for p in pdb.query(zoobar.zoodb.Person).all():
+    print("User:", p.username, "zoobars:", p.zoobars)
+  print("Total balance after:", balance2)
+  if balance1 != balance2:
+    report_balance_mismatch()
 
-  ## Detect zoobar theft.
-  ## When detected, call report_zoobar_theft()
+  # ## Detect zoobar theft.
+  # ## When detected, call report_zoobar_theft()
+  username_set = set()
+  for p in pdb.query(zoobar.zoodb.Person).all():
+    username_set.add(p.username)
+  for transfer in tdb.query(zoobar.zoodb.Transfer).all():
+    if transfer.sender in username_set:
+      username_set.remove(transfer.sender)
+  for username in username_set:
+    person = pdb.query(zoobar.zoodb.Person).get(username)
+    if person.zoobars < 10:
+      report_zoobar_theft()
+
 
 fuzzy.concolic_execs(test_stuff, maxiter=500, verbose=1)
-

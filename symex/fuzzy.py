@@ -190,6 +190,13 @@ class sym_minus(sym_binop):
 
 ## Exercise 2: your code here.
 ## Implement AST nodes for division and multiplication.
+class sym_div(sym_binop):
+  def _z3expr(self) -> z3.AstRef:
+    return z3expr(self.a) / z3expr(self.b)
+
+class sym_mul(sym_binop):
+  def _z3expr(self) -> z3.AstRef:
+    return z3expr(self.a) * z3expr(self.b)
 
 ## String operations
 
@@ -503,6 +510,29 @@ class concolic_int(int):
 
   ## Exercise 2: your code here.
   ## Implement symbolic division and multiplication.
+  def __mul__(self, o: int) -> int:
+    if isinstance(o, concolic_int):
+      res = self.__v * o.__v
+    else:
+      res = self.__v * o
+    return concolic_int(sym_mul(ast(self), ast(o)), res) 
+
+  def __rmul__(self, o: int) -> int:
+    res = o * self.__v
+    return concolic_int(sym_mul(ast(o), ast(self)), res)
+
+  def __floordiv__(self, o: int) -> int:
+    if isinstance(o, concolic_int):
+      res = self.__v // o.__v
+    else:
+      res = self.__v // o
+    return concolic_int(sym_div(ast(self), ast(o)), res)
+
+  def __rfloordiv__(self, o: int) -> int:
+    res = o // self.__v
+    return concolic_int(sym_div(ast(o), ast(self)), res)
+
+  
 
   def _sym_ast(self) -> sym_ast:
     return self.__sym
@@ -549,6 +579,13 @@ class concolic_str(str):
   ## Exercise 7: your code here.
   ## Implement symbolic versions of string length (override __len__)
   ## and contains (override __contains__).
+  def __len__(self) -> int:
+    res = len(self.__v)
+    return concolic_int(sym_length(ast(self)), res)
+  def __contains__(self, o: str) -> bool:
+    res = o in self.__v
+    return concolic_bool(sym_contains(ast(self), ast(o)), res)
+
 
   def startswith(self, o: str) -> bool:
     res = self.__v.startswith(o)
@@ -685,6 +722,13 @@ class concolic_bytes(bytes):
   ## Exercise 7: your code here.
   ## Implement symbolic versions of bytes length (override __len__)
   ## and contains (override __contains__).
+  def __len__(self) -> int:
+    res = len(self.__v)
+    return concolic_int(sym_length(ast(self)), res)
+  def __contains__(self, o: bytes) -> bool:
+    res = o in self.__v
+    return concolic_bool(sym_contains(ast(self), ast(o)), res)
+    
 
   def startswith(self, o: bytes) -> bool:
     res = self.__v.startswith(o)
@@ -935,6 +979,14 @@ def concolic_force_branch(b: int, branch_conds_callers: list[tuple[sym_ast, tupl
 
   constraint = None
 
+  conds = [c for (c, _) in branch_conds_callers]
+  prefix = conds[:b]
+  target = conds[b] 
+  if prefix:
+    constraint = sym_and(*prefix, sym_not(target))
+  else:
+    constraint = sym_not(target)
+
   if verbose > 2:
     (_, callers) = branch_conds_callers[b]
     print('Trying to branch at %s:%d:' % (callers[0], callers[1]))
@@ -945,6 +997,7 @@ def concolic_force_branch(b: int, branch_conds_callers: list[tuple[sym_ast, tupl
     return const_bool(True)
   else:
     return constraint
+  
 
 # Given a constraint, ask Z3 to compute concrete values that make that
 # constraint true. It returns a new ConcreteValues instance with those
@@ -952,6 +1005,15 @@ def concolic_force_branch(b: int, branch_conds_callers: list[tuple[sym_ast, tupl
 # applications and in our constraints; we filter those by accepting
 # only variables names that appear in ok_names.
 def concolic_find_input(constraint: sym_ast, ok_names: typing.Collection[str], verbose: int = 0) -> tuple[bool, ConcreteValues]:
+  (ok, model) = fork_and_check(constraint)
+  if ok == z3.sat:
+    new_values = ConcreteValues()
+    for (k, v) in model.items():
+      if k in ok_names:
+        new_values.add(k, v)
+    if verbose > 1:
+      print('Found new input:', new_values)
+    return True, new_values
   ## Invoke Z3, along the lines of:
   ##
   ##     (ok, model) = fork_and_check(constr)
@@ -967,7 +1029,9 @@ def concolic_execs(func: typing.Callable[[], typing.Any], maxiter: int = 100, ve
   ## "checked" is the set of constraints we already sent to Z3 for
   ## checking.  use this to eliminate duplicate paths.
   checked: set[sym_ast] = set()
+  # checked: set[str] = set()
 
+  ## "outs" is the set of different output values we have seen
   ## output values
   outs = []
 
@@ -981,6 +1045,18 @@ def concolic_execs(func: typing.Callable[[], typing.Any], maxiter: int = 100, ve
     (r, branch_conds_callers) = concolic_exec_input(func, concrete_values, verbose)
     if r not in outs:
       outs.append(r)
+
+    ok_names = concrete_values.var_names()
+    for b in range(len(branch_conds_callers)):
+      constr = concolic_force_branch(b, branch_conds_callers, verbose)
+      if constr in checked:
+        continue
+      checked.add(constr)
+      (ok, new_values) = concolic_find_input(constr, ok_names, verbose)
+      if ok:
+        new_values.inherit(concrete_values)
+        caller = branch_conds_callers[b][1]
+        inputs.add(new_values, caller)
 
     ## Exercise 6: your code here.
     ##
@@ -1009,6 +1085,19 @@ def concolic_execs(func: typing.Callable[[], typing.Any], maxiter: int = 100, ve
     ##
     ##   where caller is the corresponding value from the list of call
     ##   sites returned by concolic_find_input (i.e., branch_conds_callers).
+    # ok_names = concrete_values.var_names()
+    # for b in range(len(branch_conds_callers)):
+    #   constr = concolic_force_branch(b, branch_conds_callers, verbose)
+    #   constr_str = str(z3expr(constr).sexpr())
+    #   if constr_str in checked:
+    #     continue
+    #   checked.add(constr_str)
+    #   (ok, new_values) = concolic_find_input(constr, ok_names, verbose)
+    #   if ok:
+    #     new_values.inherit(concrete_values)
+    #     caller = branch_conds_callers[b][1]
+    #     inputs.add(new_values, caller)
+
 
   if verbose > 0:
     print('Stopping after', iter, 'iterations')
